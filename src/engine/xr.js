@@ -1,5 +1,5 @@
 import { getHit } from './controls.js';
-import { updateRiding, updateWalking } from './movement.js';
+import { updateRiding, updateWalking, updateOfficeWalking } from './movement.js';
 import { T, Grp, V3, BMat } from './three.js';
 
 export function setupXR(renderer, scene, camera, getInteractiveObjects, onSelectObject, onPunchCheck, onActZeroTrigger, getUnicornState, vrHud) {
@@ -113,7 +113,7 @@ export function setupXR(renderer, scene, camera, getInteractiveObjects, onSelect
               xrGroup.rotation.y += ax > 0 ? -Math.PI / 4 : Math.PI / 4;
               snapTurnCooldown = 0.28;
             }
-            if (Math.abs(ay) > 0.3) xrGroup.position.y -= ay * 5 * delta;
+            if (Math.abs(ay) > 0.3 && !uState?.office) xrGroup.position.y -= ay * 5 * delta;
           } else if (source.handedness === 'left') {
             lax = ax;
             lay = ay;
@@ -134,7 +134,10 @@ export function setupXR(renderer, scene, camera, getInteractiveObjects, onSelect
         if (uState?.unicornState === 'ascend') {
           return;
         }
-        if (uState?.isMounted && uState.unicorn) {
+        const office = uState?.office;
+        if (office) {
+          updateOfficeWalking(vrMoveDir, xrGroup, delta, true, timers, office);
+        } else if (uState?.isMounted && uState.unicorn) {
           updateRiding(vrMoveDir, uState.unicorn, xrGroup, delta, true, timers);
         } else {
           updateWalking(vrMoveDir, xrGroup, delta, true, timers);

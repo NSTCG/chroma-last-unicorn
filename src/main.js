@@ -17,6 +17,8 @@ function initGame() {
 
   const vrHud = createVRHUD(scene, camera);
   const office = createOfficeRoom(scene);
+  // The HUD canvas IS the physical phone's screen (stuck to the phone)
+  office.setPhoneScreenTexture?.(vrHud.screenTexture?.());
   const sky = createRainbowSky(scene);
   const particles = createParticleSystem(scene);
   const world = createWorld(scene);
@@ -41,7 +43,7 @@ function initGame() {
   const narrative = createNarrative(gameObj);
 
   const pulseHaptics = (h, i, d) => gameObj.xr?.pulseHaptics?.(h, i, d);
-  const getUState = () => ({ isMounted, unicorn, unicornState: gameObj.unicornState });
+  const getUState = () => ({ isMounted, unicorn, unicornState: gameObj.unicornState, office: narrative.getOfficeMoveState?.() });
   const shards = createShardsSystem(
     scene,
     () => narrative.onShardCollected(),
@@ -74,7 +76,8 @@ function initGame() {
     ...shards.getInteractiveMeshes(),
     ...unicorn.getInteractiveMeshes(),
     vrHud.phoneGroup,
-    office.phoneGroup
+    office.phoneGroup,
+    ...(office.getInteractiveMeshes?.() || [])
   ];
   const onSelect = (mesh, isKeyX = false) => {
     if (narrative.act === 0) return narrative.onOfficeSelect ? narrative.onOfficeSelect(mesh, isKeyX) : narrative.triggerSlide();
@@ -87,7 +90,9 @@ function initGame() {
   gameObj.xr = setupXR(
     renderer, scene, camera, getInteractive, onSelect,
     (pos, speed) => shards.checkVRPunch(pos, speed),
-    () => { if (narrative.act === 0) narrative.onOfficeSelect ? narrative.onOfficeSelect() : narrative.triggerSlide(); },
+    // Act 0 office interactions are handled by the controller raycast path
+    // (onSelect -> narrative.onOfficeSelect); nothing to do on bare trigger.
+    () => {},
     getUState, vrHud
   );
 

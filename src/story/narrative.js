@@ -1,5 +1,5 @@
 import { audio } from '../audio/synth.js';
-import { V3, PGeo, BMat, Msh } from '../engine/three.js';
+import { T, V3, PGeo, BMat, Msh } from '../engine/three.js';
 
 export function createNarrative(game) {
   let isSliding = false, slideProgress = 0;
@@ -7,12 +7,31 @@ export function createNarrative(game) {
   let fadeMesh = null;
   let animId = null;
 
-  // Prologue Office Cutscene State
-  let officeStage = 'idle'; // 'idle' | 'sitting' | 'dozing1' | 'flutter' | 'dozing2' | 'asleep' | 'waiting_for_accept' | 'transporting' | 'done'
+  // Prologue Office state — the room is freely explorable until Maya calls.
+  // 'idle' | 'exploring' | 'waiting_for_accept' | 'transporting' | 'done'
+  let officeStage = 'idle';
   let officeTimer = 0;
+  let officeIdle = 0;
+  let officeEyeY = 1.25; // seated eye height (office-local); stands to 1.62 on move
+  let lastKnownCamPos = V3(0, 51.25, 0);
+  let lastOfficeHint = -10;
+  const officeRay = new T.Raycaster();
+  const officeCenter = new T.Vector2(0, 0);
   let camDozingTilt = 0;
   let camDozingY = 0;
   let zoomIntoScreen = 0;
+
+  // Phone-in-hand state (click the desk phone → it rises into your hand,
+  // its UI lights up, then you fall into its screen)
+  let phoneInHand = false;
+  let phonePickT = 0;
+  let phoneDive = 0;
+  const phoneLocalRot = new T.Euler(Math.PI / 2 - 0.22, 0.1, 0.06, 'XYZ');
+  const phoneHandOffset = new T.Vector3(0.11, -0.09, -0.235);        // PC / landscape
+  const phoneHandOffsetPortrait = new T.Vector3(0.03, -0.11, -0.265); // mobile / portrait
+  const phoneDiveOffset = new T.Vector3(0.02, 0.02, -0.14); // > camera near plane
+  const phoneTargetPos = new T.Vector3();
+  const phoneHandQuat = new T.Quaternion();
 
   const getSlidePoint = (u, target) => {
     const cu = Math.max(0, Math.min(1, u)), a = cu * 6.9 + 0.5, r = 16 + Math.sin(cu * 6.28) * 8;
@@ -109,8 +128,9 @@ export function createNarrative(game) {
 
     game.vrHud?.show('🌸 MAYA CONNECTED', '“I bought peach gummies... Find me in the rainbow.”', 'Transporting to Valley...');
 
-    // Flare portal on external monitor displaying grayscale valley
-    game.office?.setPortalGlow?.(1.0);
+    // Flare portal glow — into the phone screen if it's in hand, else the monitor
+    if (phoneInHand) game.office?.setPhonePortalGlow?.(0.55);
+    else game.office?.setPortalGlow?.(1.0);
 
     // Camera zooms forward into the screen, flash white, and slide!
     setTimeout(() => {
@@ -126,13 +146,157 @@ export function createNarrative(game) {
     }, 780);
   }
 
+  function findOfficeProp(obj) {
+    let h = obj;
+    while (h) {
+      if (h.userData?.officeProp) return h.userData.officeProp;
+      h = h.parent;
+    }
+    return null;
+  }
+
+  function showOfficeHint() {
+    const now = performance.now() / 1000;
+    if (now - lastOfficeHint < 3.5) return;
+    lastOfficeHint = now;
+    game.vrHud?.show('🕰️ 2:43 AM • OFFICE',
+      "The PC hums. Maya's cube sits mid-twist. Her phone is waiting.",
+      'Click objects / [X] to interact — or just wait for her to call...');
+  }
+
+  function interactOfficeProp(prop) {
+    officeIdle = 0;
+    const hud = game.vrHud;
+    const pluck = (f, d, g) => audio.playPluck?.(f, d, g);
+    switch (prop) {
+      case 'phone':
+        if (!phoneInHand) {
+          // Pick the phone up — its UI only ever lights up in your hand
+          phoneInHand = true;
+          phonePickT = 0;
+          game.office?.setPhoneHeld?.(true);
+          hud?.show('📱 MAYA\'S PHONE', 'It lifts into your hand. The screen lights up.',
+            'Click / [X] again to answer when she calls...');
+          pluck(660, 0.3, 0.2);
+          setTimeout(() => { if (officeStage === 'exploring') wakeUpToCall(); }, 900);
+          return;
+        }
+        wakeUpToCall();
+        return;
+      case 'laptop':
+      case 'monitor':
+        // either of these wakes the moment — Maya calls
+        wakeUpToCall();
+        return;
+      case 'cube':
+        game.office?.twistCube?.();
+        hud?.show('🧊 MAYA\'S CUBE',
+          'She called it "the memory puzzle." Solve it and everything falls back into place.',
+          'Click again — it still turns.');
+        pluck(660, 0.35, 0.22);
+        return;
+      case 'mug':
+        hud?.show('☕ STONE-COLD COFFEE',
+          'Brewed at 11 PM. She always said: drink it warm or not at all.',
+          'You forgot. Again.');
+        pluck(392, 0.3, 0.16);
+        return;
+      case 'pens':
+        hud?.show('🖊️ FOUR DRIED-OUT PENS',
+          'Every single one of them. Like the coffee. Like everything.',
+          'The whiteboard still has ideas on it.');
+        pluck(330, 0.25, 0.14);
+        return;
+      case 'books':
+        hud?.show('📚 THE LITTLE PRINCE',
+          'Dog-eared at page 27 — where the fox explains taming.',
+          '"You become responsible, forever, for what you have tamed."');
+        pluck(440, 0.3, 0.15);
+        return;
+      case 'glasses':
+        hud?.show('👓 READING GLASSES',
+          'Folded on her notebook. She read in bed every night, feet cold.',
+          'You always warmed the other side of the pillow.');
+        pluck(494, 0.25, 0.14);
+        return;
+      case 'plant':
+        hud?.show('🌱 PALE IVY',
+          'Surviving on fluorescent light and deadline dust.',
+          'Stubborn. Like you.');
+        pluck(523, 0.25, 0.14);
+        return;
+      case 'headphones':
+        hud?.show('🎧 SILENT FOR WEEKS',
+          'Her playlist is still saved. Labelled: "for the drive home."',
+          'You never made the drive.');
+        audio.playPeacefulChords?.();
+        return;
+      case 'mouse':
+        hud?.show('🖱️ DEAD BATTERY',
+          'Just like everything else in this room.',
+          'Except the cube. The cube still turns.');
+        pluck(294, 0.25, 0.13);
+        return;
+      case 'clock':
+        hud?.show('🕐 2:43 AM',
+          'It has been 2:43 AM for a very long time.',
+          'You stopped winding it. Time here is polite like that.');
+        pluck(262, 0.3, 0.15);
+        return;
+      case 'whiteboard':
+        hud?.show('📋 chroma_dream_archive',
+          'Her handwriting, mid-sentence: "hue restore → 02:43 ???"',
+          'Seven little circles. R O Y G B I V.');
+        pluck(587, 0.25, 0.14);
+        return;
+      case 'window':
+        hud?.show('🌃 THE CITY HUMS',
+          'Even at 2:43 AM, somewhere down there, someone is smiling.',
+          'The blinds remember daylight.');
+        pluck(349, 0.3, 0.14);
+        return;
+      case 'door':
+        hud?.show('🚪 THE DOOR',
+          'You never remember leaving. You also never remember arriving.',
+          "It's not locked. It never was.");
+        pluck(220, 0.35, 0.15);
+        return;
+      case 'photo':
+        hud?.show('🖼️ "OUR VALLEY ♡"',
+          'A pencil sketch from your third date. She kept it in her bag for years.',
+          '"Find me in the rainbow," she said. You never forgot. You just couldn\'t.');
+        audio.playPeacefulChords?.();
+        return;
+      case 'bin':
+        hud?.show('🗑️ 23 CRUMPLED TAKES',
+          'The 24th one worked. It always does.',
+          'Shader compile: 02:41 AM. Take 24: 02:43 AM.');
+        pluck(247, 0.25, 0.13);
+        return;
+      default:
+        showOfficeHint();
+    }
+  }
+
   function onOfficeSelect(mesh, isKeyX = false) {
     if (officeStage === 'waiting_for_accept') {
       acceptOfficeCall();
       return true;
     }
-    if (officeStage === 'sitting' || officeStage === 'dozing1' || officeStage === 'flutter' || officeStage === 'dozing2' || officeStage === 'asleep') {
-      wakeUpToCall();
+    if (officeStage === 'exploring') {
+      let target = mesh;
+      if (!target && isKeyX && game.camera) {
+        // X key: interact with whatever is under the center of the screen
+        officeRay.setFromCamera(officeCenter, game.camera);
+        const hits = officeRay.intersectObjects(game.office?.getInteractiveMeshes?.() || [], true);
+        target = hits[0]?.object;
+      }
+      const prop = findOfficeProp(target);
+      if (prop) {
+        interactOfficeProp(prop);
+      } else {
+        showOfficeHint();
+      }
       return true;
     }
     return false;
@@ -235,19 +399,36 @@ export function createNarrative(game) {
     startExperience() {
       audio.init();
       mgr.act = 0;
-      officeStage = 'sitting';
+      officeStage = 'exploring';
       officeTimer = 0;
+      officeIdle = 0;
+      officeEyeY = 1.25;
       camDozingTilt = 0;
       camDozingY = 0;
       zoomIntoScreen = 0;
+      phoneInHand = false;
+      phonePickT = 0;
+      phoneDive = 0;
+      game.office?.resetPhone?.();
 
       if (game.office?.officeGroup) game.office.officeGroup.visible = true;
       game.setAwakened(0);
 
-      // Seated in office chair at desk looking at 5090 Legion and external monitor
+      // Seated at the desk — but now the whole room is yours to explore
       moveCam(V3(0, 51.25, 0), V3(0, 50.95, -0.65));
+      lastKnownCamPos.set(0, 51.25, 0);
       audio.playBGM('intro');
-      game.vrHud?.show('2:43 AM • OFFICE', 'Legion Pro 7i • RTX 5090 • White Rubik’s Cube', 'Exhaustion setting in...');
+      game.vrHud?.show('2:43 AM • OFFICE',
+        'WASD / Left Stick — walk · Drag / Headset — look around',
+        'Click objects or press [X] to interact');
+    },
+    getOfficeMoveState() {
+      if (mgr.act !== 0 || officeStage !== 'exploring' || isSliding) return null;
+      return {
+        eyeY: 50 + officeEyeY,
+        noteActivity: () => { officeIdle = 0; },
+        onMove: () => { officeIdle = 0; officeEyeY = 1.62; } // stand up on first move
+      };
     },
     triggerSlide() {
       if (isSliding || mgr.act !== 0) return;
@@ -306,50 +487,51 @@ export function createNarrative(game) {
         fadeMesh.position.set(0, 0, -0.08);
       }
 
-      // ACT 0: Office Room Cutscene
+      // Phone-in-hand: the phone becomes a CAMERA CHILD, so it stays in the
+      // player's hand through the office, the valley and the ending.
+      if (phoneInHand && game.camera && game.office?.phoneGroup) {
+        const cam = game.camera;
+        const pg = game.office.phoneGroup;
+        if (pg.parent !== cam) cam.add(pg); // carried along everywhere
+        phonePickT = Math.min(1, phonePickT + delta * 2.4);
+        if (officeStage === 'transporting') {
+          phoneDive = Math.min(1, phoneDive + delta * 1.5);
+        } else if (phoneDive > 0) {
+          phoneDive = Math.max(0, phoneDive - delta * 1.6); // settle back after the fall
+        }
+        const ease = 1 - Math.pow(1 - phonePickT, 3);
+        const base = (typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
+          ? phoneHandOffsetPortrait : phoneHandOffset;
+        phoneTargetPos.copy(base).lerp(phoneDiveOffset, phoneDive * ease);
+        pg.position.lerp(phoneTargetPos, Math.min(1, delta * 10));
+        phoneHandQuat.setFromEuler(phoneLocalRot);
+        pg.quaternion.slerp(phoneHandQuat, Math.min(1, delta * 10));
+        if (phoneDive > 0.3) game.office?.setPhonePortalGlow?.(Math.min(1, (phoneDive - 0.3) / 0.4));
+      }
+
+      // ACT 0: Office Room — free exploration until Maya calls
       if (mgr.act === 0 && officeStage !== 'done' && !isSliding) {
         officeTimer += delta;
 
-        if (officeStage === 'sitting') {
-          if (officeTimer > 1.4) {
-            officeStage = 'dozing1';
-            setFade(0.42, 1.4);
+        if (officeStage === 'exploring') {
+          // The player owns the camera. Track movement to reset the idle timer;
+          // if nothing happens for 30s, exhaustion wins and she calls anyway.
+          if (game.camera && game.camera.position.distanceToSquared(lastKnownCamPos) > 0.00002) {
+            lastKnownCamPos.copy(game.camera.position);
+            officeIdle = 0;
           }
-        } else if (officeStage === 'dozing1') {
-          const p = Math.min(1, (officeTimer - 1.4) / 1.4);
-          camDozingTilt = -0.12 * p;
-          camDozingY = -0.04 * p;
-          if (officeTimer > 2.8) {
-            officeStage = 'flutter';
-            setFade(0.18, 0.7);
-          }
-        } else if (officeStage === 'flutter') {
-          const p = Math.min(1, (officeTimer - 2.8) / 0.7);
-          camDozingTilt = -0.12 + 0.08 * p;
-          camDozingY = -0.04 + 0.02 * p;
-          if (officeTimer > 3.8) {
-            officeStage = 'dozing2';
-            setFade(0.88, 1.8);
-          }
-        } else if (officeStage === 'dozing2') {
-          const p = Math.min(1, (officeTimer - 3.8) / 1.8);
-          camDozingTilt = -0.04 - 0.38 * p;
-          camDozingY = -0.02 - 0.14 * p;
-          if (officeTimer > 5.8) {
-            officeStage = 'asleep';
-            setFade(1.0, 0.8);
-          }
-        } else if (officeStage === 'asleep') {
-          camDozingTilt = -0.42;
-          camDozingY = -0.16;
-          if (officeTimer > 7.4) {
-            wakeUpToCall();
-          }
-        } else if (officeStage === 'waiting_for_accept') {
+          officeIdle += delta;
+          if (officeIdle > 30) wakeUpToCall();
+          return;
+        }
+
+        if (officeStage === 'waiting_for_accept') {
           camDozingTilt += (0 - camDozingTilt) * Math.min(1, delta * 6);
           camDozingY += (0 - camDozingY) * Math.min(1, delta * 6);
         } else if (officeStage === 'transporting') {
-          zoomIntoScreen = Math.min(0.68, zoomIntoScreen + delta * 1.1);
+          // With the phone in hand we dive into ITS screen (phoneDive in the
+          // block above); otherwise fall toward the monitor.
+          if (!phoneInHand) zoomIntoScreen = Math.min(0.68, zoomIntoScreen + delta * 1.1);
         }
 
         const eyeY = 51.25 + camDozingY;

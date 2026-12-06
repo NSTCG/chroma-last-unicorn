@@ -1,9 +1,9 @@
 import { T, V3 } from './three.js';
-import { updateWalking, updateRiding } from './movement.js';
+import { updateWalking, updateRiding, updateOfficeWalking } from './movement.js';
 
 export const getHit = (hits) => {
   let h = hits[0]?.object;
-  const isTarget = (o) => o?.userData?.index != null || o?.userData?.isTaskNode || o?.userData?.isUnicorn || o?.userData?.isPhone;
+  const isTarget = (o) => o?.userData?.index != null || o?.userData?.isTaskNode || o?.userData?.isUnicorn || o?.userData?.isPhone || o?.userData?.officeProp;
   while (h && !isTarget(h) && h.parent) h = h.parent;
   return isTarget(h) ? h : null;
 };
@@ -304,6 +304,11 @@ export function setupPCControls(camera, domElement, getInteractiveObjects, onSel
 
       const uState = getUState ? getUState() : null;
       if (uState?.unicornState === 'ascend') {
+        return;
+      }
+      const office = uState?.office;
+      if (office) {
+        updateOfficeWalking(moveDir, camera, delta, false, timers, office);
         return;
       }
       if (uState?.isMounted && uState.unicorn) {

@@ -9,17 +9,9 @@ export function createVRHUD(scene, camera) {
   tex.minFilter = tex.magFilter = T.LinearFilter;
   tex.generateMipmaps = false;
 
-  const phoneGroup = Grp();
-  const bodyMesh = Msh(PGeo(.125, .245), BMat({ color: 0x151520, depthTest: false, depthWrite: false }));
-  const screenMesh = Msh(PGeo(.118, .236), BMat({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-  screenMesh.position.z = .005;
-  screenMesh.renderOrder = 10001;
-  bodyMesh.renderOrder = 10000;
-  bodyMesh.userData.isPhone = screenMesh.userData.isPhone = true;
-  phoneGroup.add(bodyMesh, screenMesh);
-
-  if (camera) camera.add(phoneGroup);
-  else if (scene) scene.add(phoneGroup);
+  // The HUD is no longer a floating panel — this canvas IS the screen texture
+  // of the physical phone the player holds (wired via office.setPhoneScreenTexture).
+  const phoneGroup = Grp(); // kept for API compatibility (never rendered)
 
   let title = 'CHROMA', sub = '', act = '', collectedMask = 0;
   const shardColors = ['#f24', '#f70', '#fc0', '#1c4', '#0af', '#53e', '#c2e'];
@@ -55,75 +47,121 @@ export function createVRHUD(scene, camera) {
     return y;
   };
 
+  // Wrap text into an array of lines (used for the auto-sizing pills)
+  const wrapLines = (text, maxW, font) => {
+    ctx.font = font;
+    const out = [];
+    for (const para of String(text).split('\n')) {
+      let line = '';
+      for (const word of para.split(' ')) {
+        const test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width > maxW && line) { out.push(line); line = word; }
+        else line = test;
+      }
+      out.push(line);
+    }
+    return out;
+  };
+
+  // Inverted B&W pill that grows with its content — never overflows the screen
+  const drawActPill = (text, y) => {
+    const font = 'bold 12px system-ui, -apple-system, sans-serif';
+    const lines = wrapLines(text, 244, font);
+    const ph = 20 + lines.length * 15;
+    const py = Math.max(96, Math.min(y, 510 - ph));
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(26, py, 268, ph, 12);
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    lines.forEach((l, i) => ctx.fillText(l, 160, py + 22 + i * 15));
+    ctx.textAlign = 'left';
+  };
+
   const f0 = 'bold 11px system-ui, -apple-system, sans-serif';
   const f1 = 'bold 13px system-ui, -apple-system, sans-serif';
   const f2 = 'bold 19px system-ui, -apple-system, sans-serif';
 
   function redraw() {
     ctx.setTransform(3, 0, 0, 3, 0, 0);
-    ctx.clearRect(0, 0, 320, 540);
-    ctx.fillStyle = '#0a0a14';
-    rr(8, 8, 304, 524, 28);
-    ctx.strokeStyle = '#64c8ff88'; ctx.lineWidth = 2.5; ctx.stroke();
+    // ── fullscreen monochrome UI (no rounded frame, no blue/purple) ──
+    ctx.fillStyle = '#050507';
+    ctx.fillRect(0, 0, 320, 540);
 
-    ctx.fillStyle = '#fffc'; ctx.font = f0;
-    ctx.fillText('🌈 CHROMA', 24, 38);
-    ctx.textAlign = 'right'; ctx.fillText('100% ⚡', 296, 38); ctx.textAlign = 'left';
+    // header
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.font = f0;
+    ctx.fillText('◈ CHROMA', 20, 34);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillText('100%', 300, 34);
+    ctx.textAlign = 'left';
 
+    // memory dots — keep the original shard colours (collected) / faint grey
     for (let i = 0; i < 7; i++) {
-      ctx.beginPath(); ctx.arc(70 + i * 26, 68, 7, 0, 6.28);
-      ctx.fillStyle = (collectedMask & (1 << i)) ? shardColors[i] : '#222230';
+      ctx.beginPath();
+      ctx.arc(52 + i * 22, 58, 5.5, 0, 6.28);
+      ctx.fillStyle = (collectedMask & (1 << i)) ? shardColors[i] : 'rgba(255,255,255,0.14)';
       ctx.fill();
     }
 
-    ctx.fillStyle = '#121222f5';
-    rr(16, 92, 288, 414, 20);
+    // divider
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(20, 76); ctx.lineTo(300, 76); ctx.stroke();
+
+    // ── content card (fills the phone space) ──
+    ctx.fillStyle = '#0e0e14';
+    ctx.beginPath();
+    ctx.roundRect(12, 86, 296, 434, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
     if (callState === 'credits') {
-      ctx.fillStyle = '#06060f';
-      rr(6, 6, 308, 528, 26);
-      ctx.strokeStyle = '#ffd700aa'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = f0;
+      ctx.fillText('JOURNEY COMPLETED', 160, 110);
 
-      ctx.fillStyle = '#ffd700'; ctx.font = f0; ctx.textAlign = 'center';
-      ctx.fillText('✨ JOURNEY COMPLETED ✨', 160, 40);
-
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
-      ctx.fillText('CHROMA', 160, 74);
-      ctx.fillStyle = '#a0d8ef'; ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-      ctx.fillText('THE LAST UNICORN', 160, 94);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+      ctx.fillText('CHROMA', 160, 148);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = f0;
+      ctx.fillText('THE LAST UNICORN', 160, 168);
 
       for (let i = 0; i < 7; i++) {
-        ctx.beginPath(); ctx.arc(88 + i * 24, 118, 6, 0, 6.28);
-        ctx.fillStyle = shardColors[i]; ctx.fill();
+        ctx.beginPath(); ctx.arc(95 + i * 21, 196, 4.5, 0, 6.28);
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fill();
       }
 
-      ctx.fillStyle = '#141428ee';
-      rr(22, 140, 276, 114, 14);
-      ctx.strokeStyle = '#ff79c666'; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.font = 'italic 12px system-ui, -apple-system, sans-serif';
-      wrapText('“Chase fireflies. Find me in the rainbow.\nLive with color again, my love... 🌸🌈”', 160, 174, 256, 20);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath(); ctx.moveTo(40, 224); ctx.lineTo(280, 224); ctx.stroke();
 
-      ctx.strokeStyle = '#ffffff25'; ctx.beginPath(); ctx.moveTo(40, 270); ctx.lineTo(280, 270); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = 'italic 12px system-ui, -apple-system, sans-serif';
+      wrapText('“Chase fireflies. Find me in the rainbow.\nLive with color again, my love...”', 160, 262, 240, 20);
 
-      ctx.fillStyle = '#ffffff88'; ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
-      ctx.fillText('CREATED & DEVELOPED BY', 160, 296);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = f0;
+      ctx.fillText('CREATED & DEVELOPED BY', 160, 336);
 
-      ctx.fillStyle = '#50fa7b'; ctx.font = 'bold 25px system-ui, -apple-system, sans-serif';
-      ctx.fillText('NSTCG STUDIOS', 160, 330);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText('NSTCG STUDIOS', 160, 366);
 
-      ctx.fillStyle = '#ffffffbb'; ctx.font = '10px system-ui, -apple-system, sans-serif';
-      ctx.fillText('A WebXR & Atmospheric Dream Experience', 160, 354);
-      ctx.fillStyle = '#ffffff55'; ctx.font = '9px system-ui, -apple-system, sans-serif';
-      ctx.fillText('© 2026 NSTCG STUDIOS • ALL RIGHTS RESERVED', 160, 374);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = f0;
+      ctx.fillText('A WebXR & Atmospheric Dream Experience', 160, 390);
+      ctx.fillText('© 2026 NSTCG STUDIOS', 160, 410);
 
-      ctx.fillStyle = '#ffd70025';
-      rr(32, 410, 256, 54, 27);
-      ctx.strokeStyle = '#ffd700ee'; ctx.lineWidth = 2.2; ctx.stroke();
-      ctx.fillStyle = '#ffd700'; ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
-      ctx.fillText('🌸 PLAY AGAIN', 160, 442);
+      // inverted button
+      ctx.fillStyle = '#ffffff';
+      rr(60, 440, 200, 42, 21);
+      ctx.fillStyle = '#000000'; ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+      ctx.fillText('PLAY AGAIN', 160, 467);
 
-      ctx.fillStyle = '#ffffffaa'; ctx.font = '10px system-ui, -apple-system, sans-serif';
-      ctx.fillText('[Trigger / Click to Play Again]', 160, 488);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = f0;
+      ctx.fillText('[Trigger / Click]', 160, 506);
       ctx.textAlign = 'left';
 
       tex.needsUpdate = true;
@@ -131,55 +169,47 @@ export function createVRHUD(scene, camera) {
     }
 
     if (callState !== 'idle') {
-      const end = callState === 'ending', live = callState === 'talking' || end, ring = callState === 'ringing', sc = end ? '#fd0' : (live ? '#2c7' : '#f7c');
-      ctx.fillStyle = sc; ctx.font = f0;
-      ctx.fillText(end ? '💌 MAYA NOTE' : (live ? '🟢 CALL ACTIVE' : (ring ? '📞 DIALING...' : '📞 INCOMING')), 32, 122);
+      const end = callState === 'ending', live = callState === 'talking' || end;
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = f0;
+      ctx.fillText(end ? 'MAYA NOTE' : (live ? 'CALL ACTIVE' : 'INCOMING'), 28, 116);
 
-      ctx.beginPath(); ctx.arc(160, 172, 26, 0, 6.28);
-      ctx.fillStyle = '#795290'; ctx.fill();
-      ctx.strokeStyle = sc; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = f2; ctx.textAlign = 'center';
-      ctx.fillText('🌸', 160, 179);
-
-      ctx.fillStyle = '#fff'; ctx.font = f2;
-      ctx.fillText('Maya', 160, 216);
-
-      ctx.fillStyle = end ? '#fd0' : (live ? '#2c7' : '#a0d8ef'); ctx.font = f1;
-      ctx.fillText(end ? 'Mind Palace 🌈' : (live ? 'Connected 📶' : (ring ? 'Ringing... 📞' : 'Signal Active')), 160, 234);
-
+      // avatar ring
+      ctx.beginPath(); ctx.arc(160, 182, 34, 0, 6.28);
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🌸', 160, 192);
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#1c1c34ee';
-      rr(28, end ? 250 : 256, 264, end ? 172 : 156, 14);
-      ctx.strokeStyle = '#64c8ff44'; ctx.lineWidth = 1.5; ctx.stroke();
 
-      ctx.fillStyle = '#fff'; ctx.font = f1;
-      wrapText(sub || title, 38, end ? 276 : 284, 244, end ? 18 : 22);
+      ctx.fillStyle = '#ffffff'; ctx.font = f2; ctx.textAlign = 'center';
+      ctx.fillText('Maya', 160, 240);
 
-      ctx.fillStyle = (talkStep === 2) ? '#f36' : (end ? '#fd0' : '#2c7');
-      rr(36, 434, 248, 44, 22);
-
-      ctx.fillStyle = '#0a0a14'; ctx.font = f1; ctx.textAlign = 'center';
-      ctx.fillText(act || '🌈 RESTORED', 160, 461);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = f1;
+      ctx.fillText(end ? 'Mind Palace' : (live ? 'Connected' : (callState === 'ringing' ? 'Ringing…' : 'Signal active')), 160, 260);
       ctx.textAlign = 'left';
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(30, 280); ctx.lineTo(290, 280); ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = f1;
+      const msgEnd = wrapText(sub || title, 28, 310, 264, 22);
+
+      // auto-sizing inverted action pill near the bottom of the card
+      drawActPill(act || 'RESTORED', Math.max(msgEnd + 14, 430));
     } else {
-      ctx.fillStyle = '#ff79c6'; ctx.font = f0;
-      ctx.fillText('NARRATIVE DISPATCH', 34, 124);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = f0;
+      ctx.fillText('NARRATIVE DISPATCH', 28, 116);
 
-      ctx.fillStyle = '#fff'; ctx.font = f2;
-      let curY = wrapText(title, 34, 162, 252, 26);
+      ctx.fillStyle = '#ffffff'; ctx.font = f2;
+      ctx.textAlign = 'left';
+      let curY = wrapText(title, 28, 154, 264, 26);
 
       if (sub) {
-        ctx.fillStyle = '#a0d8ef'; ctx.font = f1;
-        curY = wrapText(sub, 34, curY + 14, 252, 22);
+        ctx.fillStyle = 'rgba(255,255,255,0.72)'; ctx.font = f1;
+        curY = wrapText(sub, 28, curY + 12, 264, 22);
       }
 
-      if (act) {
-        ctx.fillStyle = '#ffea79'; ctx.font = f1;
-        rr(30, Math.min(curY + 12, 420), 260, 40, 16);
-        ctx.fillStyle = '#0a0a14'; ctx.textAlign = 'center';
-        ctx.fillText(act, 160, Math.min(curY + 37, 445));
-        ctx.textAlign = 'left';
-      }
+      if (act) drawActPill(act, curY + 16);
     }
 
     tex.needsUpdate = true;
@@ -291,15 +321,7 @@ export function createVRHUD(scene, camera) {
         redraw();
       }
     },
-    update: (delta, cam, isVR, leftCtrl, rightCtrl) => {
-      if (callState === 'credits') {
-        if (cam && phoneGroup.parent !== cam) cam.add(phoneGroup);
-        phoneGroup.position.set(0, 0, -0.42);
-        phoneGroup.rotation.set(0, 0, 0);
-        phoneGroup.scale.setScalar(1.6);
-        return;
-      }
-
+    update: (delta) => {
       if (callState === 'ringing') {
         callTimer += delta;
         if (callTimer > 2.4) {
@@ -309,28 +331,9 @@ export function createVRHUD(scene, camera) {
           playVoicemailSegment(0);
         }
       }
-
-      if (isVR) {
-        const holder = leftCtrl || rightCtrl;
-        if (holder) {
-          if (phoneGroup.parent !== holder) holder.add(phoneGroup);
-          phoneGroup.position.set(0.02, 0.04, -0.06);
-          phoneGroup.rotation.set(-Math.PI / 4, 0, 0);
-          phoneGroup.scale.setScalar(1);
-        }
-      } else if (cam) {
-        if (phoneGroup.parent !== cam) cam.add(phoneGroup);
-        if (typeof window !== 'undefined' && window.innerWidth < window.innerHeight) {
-          phoneGroup.position.set(0.02, -0.13, -0.32);
-          phoneGroup.rotation.set(-0.28, -0.06, 0.02);
-          phoneGroup.scale.setScalar(0.92);
-        } else {
-          phoneGroup.position.set(0.14, -0.12, -0.32);
-          phoneGroup.rotation.set(-0.35, -0.22, 0.05);
-          phoneGroup.scale.setScalar(1);
-        }
-      }
-    }
+    },
+    // The physical phone's screen samples this texture
+    screenTexture: () => tex
   };
 
   return hud;
