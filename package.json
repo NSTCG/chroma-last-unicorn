@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:fast": "vite build --mode fast",
     "build:zip": "vite build && node scripts/build-zip.js",
     "preview": "vite preview",
     "check-size": "node scripts/build-zip.js",
