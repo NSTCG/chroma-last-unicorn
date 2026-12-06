@@ -1,7 +1,7 @@
 import { createFogCards } from './fogCards.js';
 import { stdVS, glslGround } from '../shaders/common.js';
 import { SHARDS_DATA } from '../story/shards.js';
-import { T, Grp, Msh, Col, SMat, CGeo, PGeo, ConeGeo } from '../engine/three.js';
+import { T, Grp, Msh, Col, SMat, CGeo, PGeo, ConeGeo, V3 } from '../engine/three.js';
 
 export function getTerrainHeight(x, z) {
   const lx = x, lz = z + 12, r = Math.hypot(lx, lz);
@@ -19,7 +19,7 @@ export function createWorld(scene) {
   const worldGroup = Grp();
   scene.add(worldGroup);
 
-  const groundUniforms = { uTime: { value: 0 }, uAwakened: { value: 0 } };
+  const groundUniforms = { uTime: { value: 0 }, uAwakened: { value: 0 }, uFly: { value: V3(0, -999, 0) } };
 
   const createRockMaterial = (tint = 0x8e9aa8) => SMat({
     uniforms: { ...groundUniforms, uTint: { value: Col(tint) } },
@@ -33,7 +33,7 @@ export function createWorld(scene) {
   const groundMat = SMat({
     uniforms: groundUniforms,
     vertexShader: stdVS,
-    fragmentShader: `precision highp float;uniform float uTime,uAwakened;varying vec3 vWP,vV,vN;${glslGround}void main(){gl_FragColor=vec4(gCol(vWP.xz,uTime,uAwakened),1.-smoothstep(70.,165.,length(vV)));}`,
+    fragmentShader: `precision highp float;uniform float uTime,uAwakened;uniform vec3 uFly;varying vec3 vWP,vV,vN;${glslGround}void main(){vec3 col=gCol(vWP.xz,uTime,uAwakened);float flyD=length(vWP-uFly);float flyG=max(0.,1.-flyD*.11);col+=vec3(1.3,.72,.16)*pow(flyG,1.4)*(0.85+0.3*sin(uTime*6.5));gl_FragColor=vec4(col,1.-smoothstep(70.,165.,length(vV)));}`,
     side: 2, transparent: true, depthWrite: true
   });
 
@@ -77,7 +77,7 @@ export function createWorld(scene) {
   const fogCards = createFogCards(scene, 48);
 
   return {
-    worldGroup, groundMat,
+    worldGroup, groundMat, uniforms: groundUniforms,
     setAwakened: (val) => {
       groundUniforms.uAwakened.value = val;
       fogCards.setAwakened(val);

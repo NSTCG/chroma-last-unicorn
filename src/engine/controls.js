@@ -303,6 +303,9 @@ export function setupPCControls(camera, domElement, getInteractiveObjects, onSel
       }
 
       const uState = getUState ? getUState() : null;
+      if (uState?.unicornState === 'ascend') {
+        return;
+      }
       if (uState?.isMounted && uState.unicorn) {
         updateRiding(moveDir, uState.unicorn, camera, delta, false, timers);
       } else {

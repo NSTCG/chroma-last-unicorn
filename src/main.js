@@ -41,14 +41,27 @@ function initGame() {
   const narrative = createNarrative(gameObj);
 
   const pulseHaptics = (h, i, d) => gameObj.xr?.pulseHaptics?.(h, i, d);
-  const getUState = () => ({ isMounted, unicorn });
-  const shards = createShardsSystem(scene, () => narrative.onShardCollected(), vrHud, pulseHaptics, getUState, camera, grass);
+  const getUState = () => ({ isMounted, unicorn, unicornState: gameObj.unicornState });
+  const shards = createShardsSystem(
+    scene,
+    () => narrative.onShardCollected(),
+    vrHud,
+    pulseHaptics,
+    getUState,
+    camera,
+    grass,
+    () => narrative.cancelBgmRevert?.(),
+    sky,
+    world
+  );
 
   const toggleMount = () => {
     isMounted = !isMounted;
     if (gameObj.xr?.pulseHaptics) gameObj.xr.pulseHaptics('both', 0.8, 180);
     if (isMounted) {
-      vrHud.show('🦄 MOUNTED UNICORN', 'WASD / Stick to ride, Click to dismount');
+      if (shards?.getActiveTask?.()?.type !== 'unicorn_ride') {
+        vrHud.show('🦄 MOUNTED UNICORN', 'WASD / Stick to ride, Click to dismount');
+      }
     } else {
       const ux = unicorn.group.position.x - 1.8, uz = unicorn.group.position.z + 1.2;
       if (renderer.xr.isPresenting) gameObj.xr.xrGroup.position.set(ux, gameObj.xr.xrGroup.position.y, uz);
@@ -66,8 +79,8 @@ function initGame() {
   const onSelect = (mesh, isKeyX = false) => {
     if (narrative.act === 0) return narrative.onOfficeSelect ? narrative.onOfficeSelect(mesh, isKeyX) : narrative.triggerSlide();
     if (mesh?.userData?.isTaskNode || mesh?.userData?.index != null) return shards.collect(mesh);
+    if (mesh?.userData?.isPhone || isKeyX) return vrHud.triggerCallAction();
     if (mesh?.userData?.isUnicorn || (isMounted && !mesh && !isKeyX)) return toggleMount();
-    if (mesh?.userData?.isPhone || isKeyX || vrHud.isCalling) return vrHud.triggerCallAction();
   };
 
   const pcControls = setupPCControls(camera, renderer.domElement, getInteractive, onSelect, getUState, renderer);
@@ -97,7 +110,18 @@ function initGame() {
     particles.update(delta);
     world.update(delta, camera);
     grass.update(delta);
-    if (!isMounted) unicorn.update(delta, unicornState);
+    if (gameObj.unicornState === 'ascend') {
+      unicorn.update(delta, 'ascend');
+      const upos = unicorn.group.position;
+      const isVR = renderer.xr.isPresenting;
+      if (isVR && gameObj.xr?.xrGroup) {
+        gameObj.xr.xrGroup.position.set(upos.x, upos.y + 1.25, upos.z);
+      } else if (!isVR) {
+        camera.position.set(upos.x, upos.y + 1.85, upos.z);
+      }
+    } else {
+      if (!isMounted) unicorn.update(delta, unicornState);
+    }
     shards.update(delta);
     narrative.update(delta);
     const isVR = renderer.xr.isPresenting;

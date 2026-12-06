@@ -19,6 +19,9 @@ let currentVoice = null;
 let currentBGM = null;
 let targetBgmVol = 0.58;
 
+let bgmFadeOutInterval = null;
+let bgmFadeInInterval = null;
+
 export const audio = {
   init() {
     if (ctx) {
@@ -85,13 +88,17 @@ export const audio = {
 
     if (currentBGM && currentBGM.dataset?.track === filename) return;
 
+    if (bgmFadeOutInterval) { clearInterval(bgmFadeOutInterval); bgmFadeOutInterval = null; }
+    if (bgmFadeInInterval) { clearInterval(bgmFadeInInterval); bgmFadeInInterval = null; }
+
     if (currentBGM) {
       const oldBgm = currentBGM;
-      const fadeOut = setInterval(() => {
+      bgmFadeOutInterval = setInterval(() => {
         if (oldBgm.volume > 0.04) oldBgm.volume -= 0.04;
         else {
-          clearInterval(fadeOut);
-          try { oldBgm.pause(); } catch (_) {}
+          clearInterval(bgmFadeOutInterval);
+          bgmFadeOutInterval = null;
+          try { oldBgm.pause(); oldBgm.currentTime = 0; } catch (_) {}
         }
       }, 50);
     }
@@ -110,11 +117,12 @@ export const audio = {
       }
     });
     newBgm.play().then(() => {
-      const fadeIn = setInterval(() => {
+      bgmFadeInInterval = setInterval(() => {
         if (newBgm.volume < targetBgmVol - 0.03) newBgm.volume += 0.03;
         else {
           newBgm.volume = targetBgmVol;
-          clearInterval(fadeIn);
+          clearInterval(bgmFadeInInterval);
+          bgmFadeInInterval = null;
         }
       }, 50);
     }).catch(() => {});
@@ -198,6 +206,35 @@ export const audio = {
   playPeacefulChords() { [330, 392, 494, 587].forEach((f, i) => setTimeout(() => tone('sine', f, 2.5, 0.08), i * 150)); },
   playPluck(freq, dur, gain) { tone('triangle', freq, dur, gain, freq * 0.5); },
   playAscent() { scale.forEach((n, i) => setTimeout(() => tone('triangle', n, 1.6, 0.22), i * 150)); },
+  playThunder() {
+    tone('sawtooth', 68, 2.4, 0.32, 24);
+    setTimeout(() => tone('triangle', 48, 2.0, 0.38, 18), 110);
+    setTimeout(() => tone('sawtooth', 85, 1.6, 0.18, 30), 240);
+  },
+  playRainDrop() {
+    tone('sine', 1500 + Math.random() * 500, 0.035, 0.02, 500);
+  },
+  playHowlingWind() {
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator(), g = ctx.createGain(), flt = ctx.createBiquadFilter();
+      osc.type = 'sawtooth';
+      const t = ctx.currentTime;
+      osc.frequency.setValueAtTime(80 + Math.random() * 35, t);
+      osc.frequency.exponentialRampToValueAtTime(170 + Math.random() * 50, t + 1.1);
+      osc.frequency.exponentialRampToValueAtTime(65, t + 2.7);
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(260, t);
+      flt.frequency.linearRampToValueAtTime(430, t + 1.1);
+      flt.frequency.linearRampToValueAtTime(180, t + 2.7);
+      flt.Q.value = 2.8;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.7);
+      osc.connect(flt); flt.connect(g); g.connect(masterGain);
+      osc.start(); osc.stop(t + 2.7);
+    } catch (_) {}
+  },
   playFeelGoodEnding() {
     [262, 330, 392, 523, 349, 440, 523, 698, 392, 494, 587, 784, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone('sine', f, 1.8, 0.16 / ((i % 4) + 1)), (i >> 2) * 750 + (i % 4) * 120));
   },

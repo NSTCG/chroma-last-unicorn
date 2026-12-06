@@ -188,6 +188,25 @@ export function createVRHUD(scene, camera) {
   redraw();
 
   let pulseHaptics = null;
+  let canAdvance = false;
+  let audioSafetyTimer = null;
+
+  function playVoicemailSegment(step) {
+    canAdvance = false;
+    if (audioSafetyTimer) clearTimeout(audioSafetyTimer);
+    audio.stopVoice?.();
+    const voiceKey = step === 0 ? 'shard2_yellow_1' : (step === 1 ? 'shard2_yellow_2' : 'shard2_yellow_3');
+    hud.show('📞 MAYA VOICEMAIL', dial[step], 'Listening to Maya... 🌸');
+
+    const onDone = () => {
+      if (callState !== 'talking' || talkStep !== step) return;
+      canAdvance = true;
+      hud.show('📞 MAYA VOICEMAIL', dial[step], step === 2 ? 'Press [X] to Shatter Guilt' : 'Press [X] to Continue');
+    };
+
+    audio.playVoice(voiceKey, onDone);
+    audioSafetyTimer = setTimeout(onDone, 14000);
+  }
 
   const hud = {
     phoneGroup,
@@ -218,13 +237,14 @@ export function createVRHUD(scene, camera) {
       if (pulseHaptics) pulseHaptics('both', 0.9, 350);
     },
     startCallTask: (shard, onComplete) => {
+      if (callState !== 'idle' && callState !== 'done') return;
       callState = 'offer';
       onCallComplete = onComplete;
       hud.show('📞 SAVED VOICEMAIL', 'Maya • Audio Archive', 'Press [X] to Listen');
     },
     triggerCallAction: () => {
       const now = performance.now();
-      if (now - lastAction < 320) return;
+      if (now - lastAction < 600) return;
       lastAction = now;
       if (pulseHaptics) pulseHaptics('right', 0.6, 90);
 
@@ -235,26 +255,26 @@ export function createVRHUD(scene, camera) {
 
       if (callState === 'offer') {
         callState = 'accepted';
-        hud.show('📞 PLAYING VOICEMAIL', 'Listening to Maya...', 'Press [X] to Play');
+        hud.show('📞 PLAYING VOICEMAIL', 'Connecting memory...', 'Press [X] to Play');
       } else if (callState === 'accepted') {
         callState = 'ringing';
         callTimer = 0;
         audio.playRingtone();
-        hud.show('BUFFERING AUDIO...', 'Connecting memory...', 'Press [X] to Hear');
+        hud.show('BUFFERING AUDIO...', 'Connecting memory...', 'Connecting...');
       } else if (callState === 'ringing') {
         callState = 'talking';
         talkStep = 0;
         audio.playPeacefulChords();
-        audio.playVoice('shard2_yellow_1');
-        hud.show('📞 MAYA VOICEMAIL', dial[0], 'Press [X] to Continue');
+        playVoicemailSegment(0);
       } else if (callState === 'talking') {
+        if (!canAdvance) return;
         talkStep++;
         if (talkStep < 3) {
-          audio.playVoice(talkStep === 1 ? 'shard2_yellow_2' : 'shard2_yellow_3');
-          hud.show('📞 MAYA VOICEMAIL', dial[talkStep], talkStep === 2 ? 'Press [X] to Shatter Guilt' : 'Press [X] to Continue');
+          playVoicemailSegment(talkStep);
         } else {
           callState = 'idle';
           audio.stopVoice?.();
+          if (audioSafetyTimer) clearTimeout(audioSafetyTimer);
           if (pulseHaptics) pulseHaptics('both', 0.9, 250);
           audio.playPluck(880, 0.6, 0.3);
           if (onCallComplete) onCallComplete();
@@ -262,9 +282,11 @@ export function createVRHUD(scene, camera) {
         }
       }
     },
-    resetCall: () => {
-      if (callState !== 'idle') {
+    resetCall: (force = false) => {
+      if (force && callState !== 'idle') {
         callState = 'idle';
+        canAdvance = false;
+        if (audioSafetyTimer) clearTimeout(audioSafetyTimer);
         audio.stopVoice?.();
         redraw();
       }
@@ -284,8 +306,7 @@ export function createVRHUD(scene, camera) {
           callState = 'talking';
           talkStep = 0;
           audio.playPeacefulChords();
-          audio.playVoice('shard2_yellow_1');
-          hud.show('📞 MAYA ON CALL', dial[0], 'Press [X] to Continue');
+          playVoicemailSegment(0);
         }
       }
 

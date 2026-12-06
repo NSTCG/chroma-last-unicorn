@@ -12,3 +12,12 @@ export const BGeo = (w, h, d) => new T.BoxGeometry(w, h, d);
 export const CGeo = (rt, rb, h, s) => new T.CylinderGeometry(rt, rb, h, s);
 export const SGeo = (r, ws, hs) => new T.SphereGeometry(r, ws, hs);
 export const ConeGeo = (r, h, s) => new T.ConeGeometry(r, h, s);
+
+if (typeof window !== 'undefined') {
+  window.V3 = V3;
+  window.Grp = Grp;
+  window.Msh = Msh;
+  window.Col = Col;
+  window.SMat = SMat;
+  window.BMat = BMat;
+}

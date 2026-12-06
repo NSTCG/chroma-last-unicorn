@@ -131,6 +131,9 @@ export function setupXR(renderer, scene, camera, getInteractiveObjects, onSelect
         if (Math.abs(lay) > 0.12) vrMoveDir.addScaledVector(forwardVec, -lay);
         if (Math.abs(lax) > 0.12) vrMoveDir.addScaledVector(rightVec, lax);
 
+        if (uState?.unicornState === 'ascend') {
+          return;
+        }
         if (uState?.isMounted && uState.unicorn) {
           updateRiding(vrMoveDir, uState.unicorn, xrGroup, delta, true, timers);
         } else {

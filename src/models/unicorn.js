@@ -137,10 +137,17 @@ export function createUnicorn(scene) {
         tailPivot.rotation.y = s * 0.35;
 
         if (state === 'ascend') {
-          flightTimer += delta * 0.4;
-          const rad = 16 + Math.sin(flightTimer * 1.2) * 4;
-          group.position.set(Math.sin(flightTimer * 2.2) * rad, 2.8 + Math.sin(flightTimer * 4) * 0.8 + flightTimer * 3.2, -12 + Math.cos(flightTimer * 2.2) * rad);
-          group.rotation.y = flightTimer * 2.2 + Math.PI / 2;
+          flightTimer += delta * 0.42;
+          const rad = 20 + Math.sin(flightTimer * 0.7) * 6;
+          const height = 3.2 + Math.pow(flightTimer, 1.45) * 4.2;
+          group.position.set(
+            Math.sin(flightTimer * 1.35) * rad,
+            height,
+            -12 + Math.cos(flightTimer * 1.35) * rad
+          );
+          group.rotation.y = flightTimer * 1.35 + Math.PI / 2;
+          group.rotation.z = -0.16;
+          group.rotation.x = 0.14;
         }
       }
     }

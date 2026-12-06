@@ -220,11 +220,18 @@ export function createNarrative(game) {
     });
   }
 
+  let bgmRevertTimer = null;
   const mgr = {
     act: 0,
     collectedCount: 0,
     onOfficeSelect,
     triggerBlinkFadeCredits,
+    cancelBgmRevert() {
+      if (bgmRevertTimer) {
+        clearTimeout(bgmRevertTimer);
+        bgmRevertTimer = null;
+      }
+    },
     startExperience() {
       audio.init();
       mgr.act = 0;
@@ -250,6 +257,7 @@ export function createNarrative(game) {
       game.vrHud?.show('THE VALLEY', 'Descending to where you lost her...');
     },
     onShardCollected() {
+      mgr.cancelBgmRevert();
       mgr.collectedCount++;
       if (mgr.act === 1) mgr.act = 2;
       game.setAwakened((mgr.collectedCount / 7) * 0.85);
@@ -285,7 +293,7 @@ export function createNarrative(game) {
         }, 800);
       } else {
         // Revert to initial audio once level is completed and no new level is active
-        setTimeout(() => {
+        bgmRevertTimer = setTimeout(() => {
           if (!game.shards?.getActiveTask?.() && mgr.collectedCount < 7) {
             audio.playBGM('intro');
           }
@@ -365,7 +373,7 @@ export function createNarrative(game) {
         game.setAwakened(0);
         audio.playBGM('intro');
         moveCam(V3(0, 1.7, 5), V3(0, 1.7, -12));
-        game.vrHud?.show('💔 COLORLESS GRIEF', 'Awaken 7 memories of Maya to heal.');
+        game.vrHud?.show('💔 COLORLESS GRIEF', 'Awaken 7 memories of Maya in sequence.', 'Hint: 🔴 Red Shard (West campsite storm)');
       }
     }
   };
